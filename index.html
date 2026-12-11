@@ -9,7 +9,7 @@
 :root{--felt:#14302d;--ink:#f3ead9;--brass:#d9a441;--panel:rgba(12,24,22,.9);color-scheme:dark}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--felt);color:var(--ink);font-family:"Trebuchet MS","Segoe UI",Roboto,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}
 canvas{position:fixed;inset:0;display:block}
-#hud{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 10px);text-align:center;pointer-events:none}
+#hud{text-shadow:0 1px 4px rgba(0,0,0,.75);position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 10px);text-align:center;pointer-events:none}
 #lvl{font-size:1.4rem;font-weight:700;letter-spacing:.02em}
 #msg{margin-top:6px;font-size:1rem;opacity:.85;min-height:1.3em}
 .ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--panel);padding:24px;box-sizing:border-box;text-align:center}
@@ -48,8 +48,8 @@ function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight
 addEventListener('resize',resize);resize();
 
 // All world units = ball diameters.
-const CELL=5, HW=1.2, A=18, K=3.5, MAXDEG=25, DEAD=1.5;
-let level=1,pts=[],rects=[],ball={x:0,y:0,vx:0,vy:0},state='menu',timer=0,fallT=0,best=0;
+const CAL_TOL=3.5,CELL=5, HW=1.2, A=18, K=3.5, MAXDEG=25, DEAD=1.5;
+let level=1,pts=[],rects=[],ball={x:0,y:0,vx:0,vy:0},state='menu',timer=0,calibT=0,fallT=0,best=0;
 try{best=+localStorage.getItem('kulka-best')||0}catch(e){}
 
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
@@ -88,9 +88,9 @@ function buildLevel(){
     rects.push([Math.min(a[0],b[0])-HW,Math.max(a[0],b[0])+HW,Math.min(a[1],b[1])-HW,Math.max(a[1],b[1])+HW]);
   }
   ball={x:0,y:0,vx:0,vy:0};
-  state='ready';timer=1.2;fallT=0;
+  state='calib';calibT=0;fallT=0;
   $('lvl').textContent='Tura '+level;
-  $('msg').textContent='Trzymaj telefon spokojnie…';
+  $('msg').textContent='Połóż telefon poziomo i ustaw kulkę w kółku';
 }
 const inside=(x,y)=>rects.some(r=>x>=r[0]&&x<=r[1]&&y>=r[2]&&y<=r[3]);
 
@@ -118,10 +118,10 @@ const norm=v=>{const s=Math.sign(v),m=Math.abs(v);return m<DEAD?0:s*Math.min(1,(
 
 // ---- update ----
 function update(dt){
-  if(state==='ready'){
-    timer-=dt;
-    if(timer<=0){neutral=mapped();state='play';$('msg').textContent=hasSensor||keys.length?'':'';
-      if(!hasSensor)$('msg').textContent='Brak czujników: użyj strzałek';else $('msg').textContent='';}
+  if(state==='calib'){
+    const t=tilt();
+    if(Math.hypot(t.x,t.y)<CAL_TOL)calibT+=dt;else calibT=0;
+    if(calibT>=1){neutral={x:0,y:0};state='play';$('msg').textContent=hasSensor?'':'Brak czujników: użyj strzałek';}
   }else if(state==='play'){
     const t=tilt();
     ball.vx+=(A*norm(t.x)-K*ball.vx)*dt;
@@ -149,6 +149,7 @@ function draw(){
   ctx.setTransform(1,0,0,1,0,0);
   ctx.fillStyle='#14302d';ctx.fillRect(0,0,cv.width,cv.height);
   if(!pts.length)return;
+  if(state==='calib'){drawCalib();return}
   const s=dpr*D;
   ctx.setTransform(s,0,0,s,0,0);
   ctx.translate(W/D/2-ball.x,H/D/2-ball.y);
@@ -173,6 +174,26 @@ function draw(){
   g.addColorStop(0,'#ffffff');g.addColorStop(0.25,'#cfd5de');g.addColorStop(0.7,'#6c7482');g.addColorStop(1,'#262a32');
   ctx.fillStyle=g;ctx.beginPath();ctx.arc(ball.x,ball.y,r,0,7);ctx.fill();
   ctx.globalAlpha=1;
+}
+
+function drawCalib(){
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#b98a52';ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(120,78,36,.35)';ctx.lineWidth=1;
+  for(let y=14;y<H;y+=14){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y+((y*7)%5-2));ctx.stroke()}
+  const cx=W/2,cy=H/2,ppd=Math.min(W,H)*0.35/MAXDEG,tol=CAL_TOL*ppd;
+  ctx.strokeStyle='#3a2210';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(cx-tol*4,cy);ctx.lineTo(cx+tol*4,cy);ctx.moveTo(cx,cy-tol*4);ctx.lineTo(cx,cy+tol*4);ctx.stroke();
+  ctx.beginPath();ctx.arc(cx,cy,tol,0,7);ctx.stroke();
+  if(calibT>0){ctx.strokeStyle='#2f7d4f';ctx.lineWidth=5;ctx.beginPath();ctx.arc(cx,cy,tol+8,-Math.PI/2,-Math.PI/2+2*Math.PI*Math.min(1,calibT));ctx.stroke()}
+  const t=tilt();let dx=t.x*ppd,dy=t.y*ppd;
+  const m=Math.hypot(dx,dy),mx=Math.min(W,H)*0.42;
+  if(m>mx){dx*=mx/m;dy*=mx/m}
+  const bx=cx+dx,by=cy+dy,r=D/2;
+  ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(bx+r*0.2,by+r*0.28,r,r*0.92,0,0,7);ctx.fill();
+  const g=ctx.createRadialGradient(bx-r*0.3,by-r*0.36,r*0.08,bx,by,r);
+  g.addColorStop(0,'#ffffff');g.addColorStop(0.25,'#cfd5de');g.addColorStop(0.7,'#6c7482');g.addColorStop(1,'#262a32');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(bx,by,r,0,7);ctx.fill();
 }
 
 let last=performance.now();
