@@ -91,38 +91,43 @@ function buildLevel(){
   }
   ball={x:0,y:0,vx:0,vy:0,z:0,vz:0};
   state='calib';calibT=0;fallT=0;
-  mags=[];launchers=[];mStr=Math.min(15,7.5+0.75*level);
-  const nr=pts.length-1,info=[];
-  for(let i=0;i<nr;i++){const a=pts[i],b=pts[i+1],len=Math.hypot(b[0]-a[0],b[1]-a[1]);info.push({a,len,dx:(b[0]-a[0])/len,dy:(b[1]-a[1])/len})}
-  if(level>=2){
-    const order=shuffle([...Array(nr).keys()]);
-    const nM=Math.max(1,Math.min(nr,Math.round(nr*Math.min(0.5,0.12*(level-1)))));
-    for(const i of order.slice(0,nM)){
-      const r=info[i],t=0.35+Math.random()*0.4,side=Math.random()<0.5?-1:1,off=HW+0.45;
-      mags.push({x:r.a[0]+r.dx*r.len*t-r.dy*side*off,y:r.a[1]+r.dy*r.len*t+r.dx*side*off,st:'off',t:1+Math.random()*3,S:0.5,ri:i});
+  mags=[];launchers=[];gates=[];knock=0;mStr=Math.min(15,7.5+0.75*level);
+  const nr=pts.length-1,info=[],cum=[0];
+  for(let i=0;i<nr;i++){const a=pts[i],b=pts[i+1],len=Math.hypot(b[0]-a[0],b[1]-a[1]);info.push({a,len,dx:(b[0]-a[0])/len,dy:(b[1]-a[1])/len});cum.push(cum[i]+len)}
+  const total=cum[nr],occ=[],SEP=3.2,all=info.map((r,i)=>i);
+  // finds a spot with at least ~1.5 ball widths of free track to every other obstacle
+  function spot(runs,t0,t1){
+    for(let tries=0;tries<40;tries++){
+      const i=runs[Math.floor(Math.random()*runs.length)],r=info[i],tt=t0+Math.random()*(t1-t0);
+      const sArc=cum[i]+r.len*tt;
+      if(sArc<1.5||sArc>total-1.5)continue;
+      const px=r.a[0]+r.dx*r.len*tt,py=r.a[1]+r.dy*r.len*tt;
+      if(occ.some(o=>Math.abs(o.s-sArc)<SEP||Math.hypot(o.x-px,o.y-py)<SEP))continue;
+      occ.push({s:sArc,x:px,y:py});
+      return {r,px,py};
     }
+    return null;
   }
-  if(level>=4){
-    let cand=info.map((r,i)=>i).filter(i=>i>0&&info[i].len>=2*CELL-0.01);
-    if(!cand.length)cand=info.map((r,i)=>i).filter(i=>i>0);
-    shuffle(cand);
-    const nL=Math.max(1,Math.min(cand.length,Math.round(cand.length*Math.min(0.35,0.08*(level-3)))));
-    const maxPw=level<5?1:level<7?2:3;
-    for(const i of cand.slice(0,nL)){
-      const r=info[i],t=0.2+Math.random()*0.15;
-      launchers.push({x:r.a[0]+r.dx*r.len*t,y:r.a[1]+r.dy*r.len*t,dx:r.dx,dy:r.dy,pw:1+Math.floor(Math.random()*maxPw),cd:0,fl:0,ri:i});
-    }
-  }
-  gates=[];knock=0;
-  if(level>=3){
-    const used=new Set([...mags,...launchers].map(o=>o.ri));
-    let cand=shuffle(info.map((r,i)=>i).filter(i=>!used.has(i)));
-    if(!cand.length)cand=shuffle(info.map((r,i)=>i).filter(i=>i>0));
-    const nA=Math.max(1,Math.min(cand.length,Math.round(nr*Math.min(0.3,0.08*(level-2)))));
-    const per0=Math.max(3.2,4.6-0.1*level);
-    for(const i of cand.slice(0,nA)){
-      const r=info[i],t=0.4+Math.random()*0.25,amp=HW+BW+0.45,ph=Math.random(),per=per0*(0.9+0.2*Math.random());
-      gates.push({x:r.a[0]+r.dx*r.len*t,y:r.a[1]+r.dy*r.len*t,dx:r.dx,dy:r.dy,amp,per,ph,t:0,u:amp*Math.max(-1,Math.min(1,3*Math.cos(6.2832*ph))),du:0,ri:i});
+  const nM=level>=2?Math.max(1,Math.min(nr,Math.round(nr*Math.min(0.5,0.12*(level-1))))):0;
+  const longRuns=all.filter(i=>i>0&&info[i].len>=2*CELL-0.01);
+  const launchRuns=longRuns.length?longRuns:all.filter(i=>i>0);
+  const nL=level>=4&&launchRuns.length?Math.max(1,Math.min(launchRuns.length,Math.round(launchRuns.length*Math.min(0.35,0.08*(level-3))))):0;
+  const nA=level>=3?Math.max(1,Math.min(nr,Math.round(nr*Math.min(0.3,0.08*(level-2))))):0;
+  const firsts=[],rest=[];
+  [['m',nM],['l',nL],['g',nA]].forEach(([k,n])=>{for(let q=0;q<n;q++)(q?rest:firsts).push(k)});
+  const maxPw=level<5?1:level<7?2:3,per0=Math.max(3.2,4.6-0.1*level),amp=HW+BW+0.6;
+  for(const k of shuffle(firsts).concat(shuffle(rest))){
+    if(k==='m'){
+      const sp=spot(all,0.3,0.75);
+      if(sp){const side=Math.random()<0.5?-1:1,off=HW+0.45,r=sp.r;
+        mags.push({x:sp.px-r.dy*side*off,y:sp.py+r.dx*side*off,st:'off',t:1+Math.random()*3,S:0.5})}
+    }else if(k==='l'){
+      const sp=spot(launchRuns,0.2,0.35);
+      if(sp)launchers.push({x:sp.px,y:sp.py,dx:sp.r.dx,dy:sp.r.dy,pw:1+Math.floor(Math.random()*maxPw),cd:0,fl:0});
+    }else{
+      const sp=spot(all,0.4,0.65);
+      if(sp){const ph=Math.random();
+        gates.push({x:sp.px,y:sp.py,dx:sp.r.dx,dy:sp.r.dy,amp,per:per0*(0.9+0.2*Math.random()),ph,t:0,u:amp*Math.max(-1,Math.min(1,3*Math.cos(6.2832*ph))),du:0})}
     }
   }
   $('lvl').textContent='Tura '+level;
@@ -185,12 +190,17 @@ function update(dt){
         const b=0.8+0.8*l.pw;ball.vx+=l.dx*b;ball.vy+=l.dy*b;ball.vz=3+1.2*l.pw;ball.z=0.001;l.cd=1.5;l.fl=0.5;break}}
     }
     knock-=dt;
-    if(ball.z<0.25&&knock<=0){
+    if(ball.z<0.25){
       for(const g of gates){
         const rx=ball.x-g.x,ry=ball.y-g.y,al=rx*g.dx+ry*g.dy,lat=-rx*g.dy+ry*g.dx;
-        if(Math.abs(al)<0.2&&Math.abs(lat-g.u)<BW+0.05){
+        const px=Math.max(-0.15,Math.min(0.15,al)),py=Math.max(-BW,Math.min(BW,lat-g.u));
+        let cx=al-px,cy=lat-g.u-py,dd=Math.hypot(cx,cy);
+        if(dd<0.5){
           const dir=Math.abs(g.du)>0.3?Math.sign(g.du):(Math.sign(lat-g.u)||1);
-          ball.vx+=-g.dy*dir*8;ball.vy+=g.dx*dir*8;knock=0.4;break;
+          if(dd<0.001){cx=0;cy=dir;dd=1}
+          const push=0.5-dd+0.01,lx=cx/dd*push,ly=cy/dd*push;
+          ball.x+=g.dx*lx-g.dy*ly;ball.y+=g.dy*lx+g.dx*ly;
+          if(knock<=0){ball.vx+=-g.dy*dir*8;ball.vy+=g.dx*dir*8;knock=0.4}
         }
       }
     }
